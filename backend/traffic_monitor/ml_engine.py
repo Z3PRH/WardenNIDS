@@ -5,7 +5,6 @@ import os
 from datetime import date
 from datetime import datetime
 
-# Scikit-Learn Ecosystem
 from sklearn.pipeline import Pipeline
 from sklearn.feature_extraction import DictVectorizer
 from sklearn.impute import SimpleImputer
@@ -14,13 +13,11 @@ from sklearn.ensemble import RandomForestClassifier, IsolationForest
 from sklearn.model_selection import train_test_split
 from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score
 
-# Experimental flag required for HalvingGridSearchCV
 from sklearn.experimental import enable_halving_search_cv
 from sklearn.model_selection import HalvingGridSearchCV
 
 from .models import FeedbackLog, MLModel
 
-# PATHS
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 ARTIFACTS_DIR = os.path.join(BASE_DIR, 'artifacts')
 os.makedirs(ARTIFACTS_DIR, exist_ok=True)
@@ -31,61 +28,47 @@ PREPROCESSOR_PATH    = os.path.join(ARTIFACTS_DIR, 'preprocessor.pkl')
 TARGET_ENCODER_PATH  = os.path.join(ARTIFACTS_DIR, 'target_encoder.pkl')
 COLUMN_MAP_PATH      = os.path.join(ARTIFACTS_DIR, 'column_map.pkl')
 
-# ---------------------------------------------------------------------------
-# UNIVERSAL FEATURE MAP
-# Maps any known dataset column variant → canonical internal name.
-# ---------------------------------------------------------------------------
 FEATURE_MAP = {
-    # --- Packets ---
     'total fwd packets':           'fwd_packets',
     'spkts':                       'fwd_packets',
     'count':                       'fwd_packets',
     'fwd packet count':            'fwd_packets',
     'tot fwd pkts':                'fwd_packets',
 
-    # --- Bytes ---
     'total length of fwd packets': 'fwd_bytes',
     'sbytes':                      'fwd_bytes',
     'fwd bytes':                   'fwd_bytes',
     'totlen fwd pkts':             'fwd_bytes',
 
-    # --- Duration ---
     'flow duration':               'duration',
     'dur':                         'duration',
     'duration':                    'duration',
 
-    # --- Destination Port ---
     'destination port':            'port',
     'destination_port':            'port',
     'dest_port':                   'port',
     'dport':                       'port',
     'dst_port':                    'port',
 
-    # --- Source Port ---
     'source port':                 'src_port',
     'sport':                       'src_port',
     'src_port':                    'src_port',
 
-    # --- Protocol ---
     'protocol':                    'protocol',
     'proto':                       'protocol',
 
-    # --- Backward Packets ---
     'total backward packets':      'bwd_packets',
     'dstpkts':                     'bwd_packets',
     'tot bwd pkts':                'bwd_packets',
 
-    # --- Backward Bytes ---
     'total length of bwd packets': 'bwd_bytes',
     'dbytes':                      'bwd_bytes',
     'totlen bwd pkts':             'bwd_bytes',
 
-    # --- Flow Rate ---
     'flow bytes/s':                'flow_bytes_per_sec',
     'flow packets/s':              'flow_pkts_per_sec',
     'rate':                        'flow_pkts_per_sec',
 
-    # --- Labels ---
     'label':                       'Label',
     'class':                       'Label',
     'attack':                      'Label',
@@ -95,14 +78,8 @@ FEATURE_MAP = {
 
 LABEL_ALIASES = {'label', 'class', 'attack', 'category', 'attack_cat'}
 
-# ---------------------------------------------------------------------------
-# DATASET FINGERPRINTS
-# Each dataset has a set of unique column signatures that only appear in that
-# format. The detector scores each candidate and picks the highest match.
-# ---------------------------------------------------------------------------
 DATASET_SIGNATURES = {
     'cicids': {
-        # Columns that are highly specific to CIC-IDS2017/2018
         'exclusive': [
             'flow duration', 'total fwd packets', 'total backward packets',
             'total length of fwd packets', 'total length of bwd packets',
@@ -122,7 +99,6 @@ DATASET_SIGNATURES = {
         'label_col': 'label',
     },
     'unsw': {
-        # Columns specific to UNSW-NB15
         'exclusive': [
             'dur', 'proto', 'service', 'state', 'spkts', 'dpkts',
             'sbytes', 'dbytes', 'sttl', 'dttl', 'sloss', 'dloss',
@@ -137,7 +113,6 @@ DATASET_SIGNATURES = {
         'label_col': 'label',
     },
     'kdd': {
-        # Columns specific to NSL-KDD / KDD Cup 99
         'exclusive': [
             'duration', 'protocol_type', 'service', 'flag',
             'src_bytes', 'dst_bytes', 'land', 'wrong_fragment',
@@ -177,7 +152,6 @@ def _detect_dataset_schema(df) -> str:
     best_schema = max(scores, key=scores.get)
     best_score  = scores[best_schema]
 
-    # Require at least 3 column matches for a confident detection
     if best_score >= 3:
         print(f"[DETECT] Auto-detected schema: '{best_schema}' (confidence: {best_score} column matches)")
         return best_schema
@@ -205,20 +179,16 @@ def _validate_schema_match(df, user_hint: str) -> tuple[str, str | None]:
     detected = _detect_dataset_schema(df)
 
     if user_hint == 'auto':
-        # Pure auto-detect path
         return detected, None
 
     if detected == 'custom':
-        # Detector couldn't fingerprint it — trust the user's explicit selection
         print(f"[VALIDATE] Detector inconclusive. Trusting user hint: '{user_hint}'")
         return user_hint, None
 
     if detected == user_hint:
-        # Perfect match — user knew what they were uploading
         print(f"[VALIDATE] Schema confirmed: user hint matches detected schema '{detected}'")
         return detected, None
 
-    # MISMATCH — user said one thing, file looks like another
     warning = (
         f"Schema mismatch detected: you selected '{user_hint}' but the file "
         f"looks like '{detected}' ({scores_summary(df, detected)} column matches). "
@@ -257,7 +227,6 @@ def _normalize_columns(df):
 
     df.rename(columns=new_columns, inplace=True)
 
-    # Handle duplicates from remapping
     seen = {}
     final_cols = []
     for col in df.columns:
@@ -269,7 +238,6 @@ def _normalize_columns(df):
             final_cols.append(col)
     df.columns = final_cols
 
-    # Detect label column
     label_col = None
     for col in df.columns:
         if col == 'Label' or col.lower() in LABEL_ALIASES:
@@ -319,22 +287,17 @@ def _train_hybrid_models(df, dataset_type: str = 'auto'):
 
         print("[INFO] Phase 1: Schema Detection & Validation")
 
-        # --- Detect actual schema and validate against user hint ---
         resolved_schema, schema_warning = _validate_schema_match(df, dataset_type)
         print(f"[INFO] Resolved schema: '{resolved_schema}'")
 
-        # --- Normalize columns ---
         df, label_col = _normalize_columns(df)
 
-        # 1. Target Detection & Encoding
         le = LabelEncoder()
         y = le.fit_transform(df[label_col].astype(str))
 
-        # 2. Dictionary Conversion
         X_df    = df.drop(columns=[label_col])
         X_dicts = X_df.to_dict('records')
 
-        # 3. Human Feedback Memory
         try:
             human_corrections = FeedbackLog.objects.all().select_related('alert__traffic')
             if human_corrections.exists():
@@ -417,7 +380,7 @@ def _train_hybrid_models(df, dataset_type: str = 'auto'):
                 samples_trained=len(X_dicts),
                 file_path=path,
                 run_id=run_id,
-                dataset_schema=resolved_schema,   # Always the DETECTED schema, never blind user hint
+                dataset_schema=resolved_schema,
             )
             print(f"  -> [{name}] Run: {run_id} | Schema: {resolved_schema} | Acc: {acc}%, F1: {f1}%")
             if name == "Random Forest":
@@ -429,7 +392,7 @@ def _train_hybrid_models(df, dataset_type: str = 'auto'):
             "metrics": rf_metrics_flat,
             "run_id": run_id,
             "dataset_schema": resolved_schema,
-            "schema_warning": schema_warning,  # Passed back to the view → frontend can show it
+            "schema_warning": schema_warning,
         }
 
     except Exception as e:
@@ -463,14 +426,12 @@ def load_and_predict(traffic_data):
         traffic_data = _normalize_traffic_dict(traffic_data)
         X_processed  = preprocessor.transform([traffic_data])
 
-        # 1. Random Forest — Known Threats
         probabilities = best_rf.predict_proba(X_processed)[0]
         rf_confidence = probabilities[1] if len(probabilities) > 1 else float(best_rf.predict(X_processed)[0])
 
         if rf_confidence >= 0.85:
             return float(rf_confidence), "Random Forest (Known Signature)"
 
-        # 2. Isolation Forest — Zero-Days
         if_score = iso_forest.decision_function(X_processed)[0]
         if if_score < -0.05:
             return 0.92, "Isolation Forest (Zero-Day)"
