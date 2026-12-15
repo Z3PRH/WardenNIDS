@@ -133,7 +133,6 @@ npm run lint
 ```
 
 ## Configuration Notes
-
 - The frontend API base URL is `http://127.0.0.1:8000/api` in `frontend/src/lib/api.ts`.
 - CORS is currently open for development.
 - Pretrained artifacts are stored in `backend/traffic_monitor/artifacts/`.
