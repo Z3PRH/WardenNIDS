@@ -136,4 +136,4 @@ npm run lint
 - The frontend API base URL is `http://127.0.0.1:8000/api` in `frontend/src/lib/api.ts`.
 - CORS is currently open for development.
 - Pretrained artifacts are stored in `backend/traffic_monitor/artifacts/`.
-- Development settings contain plaintext-password handling and hard-coded database credentials; replace these with environment variables and secure authentication before deployment.
+- Development settings contain plaintext-password handling and hard-coded database credentials; please replace these with environment variables and secure authentication before deployment.
